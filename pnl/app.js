@@ -97,20 +97,31 @@ function render(){
   const partial=S.year==maxYear()&&days.some(d=>!have.has(d));
   $('#plabel').innerHTML=esc((S.unit=='ALL'?'All units':D.uname[S.unit]+' '+S.unit)+' · '+S.year+' · '+plabel(days))+
     (partial?` · <b>${S.year} has data for ${cmpDays.length} of these days</b>; comparisons use the same fair days only`:'');
+  const BM=bench();
   const vs=(a,b)=>S.cmp&&b?`<small class="${cls(a/b-1)}">${pct(a/b-1)} vs ${S.cmp}</small>`:'<small>&nbsp;</small>';
   $('#kpis').innerHTML=[
     ['Gross sales (coupons)',money(P.gross),vs(P.gross,cg)],['Net to Fiesta',money(P.net),vs(P.net,cn)],
-    P.hasCosts?['Profit'+(S.unit!='ALL'&&!S.alloc?' before shared':''),money(P.profit),'<small>'+(P.labor?'':'labor pending')+'</small>']:['Profit','—','<small>no cost data for '+S.year+'</small>'],
+    P.hasCosts?['Profit'+(S.unit!='ALL'&&!S.alloc?' before shared':''),money(P.profit),BM.cur?`<small class="${cls(P.profit-BM.cur)}">${sMoney(P.profit-BM.cur)} (${pct(P.profit/BM.cur-1)}) vs ${S.cmp}</small>`:'<small>'+(P.labor?'':'labor pending')+'</small>']:
+      BM.own!=null?['Net profit (all income)',money(BM.own),'<small>official total, stored in the Sheet</small>']:['Profit','—','<small>no cost data for '+S.year+'</small>'],
     P.hasCosts?['Margin (of net)',P.margin==null?'—':(P.margin*100).toFixed(1)+'%','<small>'+(P.labor?'':'before labor')+'</small>']:['Margin','—','<small>&nbsp;</small>']
   ].map(([l,v,s])=>`<div class="kpi"><span>${l}</span><b>${v}</b>${s}</div>`).join('');
-  renderPnl(P,days); renderYoy(days,cmpDays); renderYears(days,cmpDays); renderUnits(days,cmpDays); renderDaily(days);
+  renderPnl(P,days,BM); renderYoy(days,cmpDays); renderYears(days,cmpDays); renderUnits(days,cmpDays); renderDaily(days);
 }
 function maxYear(){return Math.max(...D.sales.map(s=>s.year));}
-function renderPnl(P,days){
+// Stored official all-income net profit for a prior year: an Adjustments row of type PRIOR_YEAR_NET (ref 'NET-<year>' or dated in that year).
+// Not part of any sum: pnl() only reads SALES_TAX / OTHER_INCOME rows, so this never changes profit math.
+function priorNet(y){y=+y;if(!y)return null;
+  const a=(D.adjustments||[]).find(a=>String(a.type||'').toUpperCase().trim()=='PRIOR_YEAR_NET'&&(String(a.ref||'').trim()=='NET-'+y||String(a.date||'').slice(0,4)==String(y)));
+  const v=a?+a.amount:NaN; return isFinite(v)?v:null;}
+const sMoney=v=>(v<0?'-':'+')+money(v);
+function bench(){const yr=S.p=='year'&&S.unit=='ALL'; // full year + all units only
+  return{cur:yr&&S.cmp?priorNet(S.cmp):null,own:yr?priorNet(S.year):null};}
+function renderPnl(P,days,BM){BM=BM||{};
   let h='<table><tr><th></th><th>$</th><th>% of net</th></tr>';
   const r=(l,v,c='',a='')=>`<tr class="${c}" ${a}><td>${l}</td><td>${typeof v=='number'?money(v):v}</td><td>${typeof v=='number'&&P.net?(v/P.net*100).toFixed(1)+'%':''}</td></tr>`;
   h+=r('Gross coupon sales',P.gross,'')+r('Fair commission (25%)',-P.comm,'sub')+r('Net to Fiesta',P.net,'tot');
-  if(!P.hasCosts){$('#pnl').innerHTML=h+'</table><p class="muted">Expenses are only tracked for 2026. Prior years show sales only.</p>';return;}
+  if(!P.hasCosts){if(BM.own!=null)h+=`<tr class="tot"><td>Net profit (all income) <span class="tag">official total</span></td><td>${money(BM.own)}</td><td></td></tr>`;
+    $('#pnl').innerHTML=h+'</table><p class="muted">Expenses are only tracked for 2026. Prior years show sales only.'+(BM.own!=null?' The net profit above is the official all-income total stored in the Sheet (not built from line items).':'')+'</p>';return;}
   h+='<tr class="sec"><td colspan="3">Expenses '+(S.unit=='ALL'?'tagged to a unit':'tagged to this unit')+' <span class="hint">tap for invoices</span></td></tr>';
   const cats=Object.entries(P.cats).sort((a,b)=>b[1]-a[1]);
   if(!cats.length)h+='<tr class="sub"><td colspan="3">No unit-tagged invoices in this period</td></tr>';
@@ -122,8 +133,11 @@ function renderPnl(P,days){
   if(P.taxPaid)h+=r('Sales tax paid',-P.taxPaid,'tap','data-cat="__taxpaid"');
   if(P.incRec)h+=r('Other income received',P.incRec,'tap','data-cat="__increc"');
   h+=r('Profit'+(S.unit!='ALL'&&!S.alloc?' before shared costs':'')+(P.labor?'':' (before labor)'),P.profit,'tot');
+  if(BM.cur!=null){const d=P.profit-BM.cur;
+    h+=`<tr class="sub"><td>${S.cmp} net profit (all income)</td><td>${money(BM.cur)}</td><td></td></tr><tr class="sub"><td>Change vs ${S.cmp}</td><td class="${cls(d)}">${sMoney(d)}</td><td class="${cls(d)}">${pct(P.profit/BM.cur-1)}</td></tr>`;}
   h+=(hasSq()?'<tr class="tap" data-cat="__square"><td>Square item detail (Days 1-11 only, for drill-down - not the sales total) ›</td><td></td><td></td></tr>':'<tr class="sub"><td>Square item detail: not available online</td><td></td><td></td></tr>')+'</table>';
   if(P.adjOn&&(P.taxPend||P.incPend))h+='<p class="muted tap" id="adjpend">Info only, not in profit: '+(P.taxPend?'Sales tax owed (not yet paid) <b>'+money(P.taxPend)+'</b>':'')+(P.taxPend&&P.incPend?' · ':'')+(P.incPend?'Other income pending (not yet received) <b>'+money(P.incPend)+'</b>':'')+' ›</p>';
+  if(BM.cur!=null)h+='<p class="muted">'+S.cmp+' is the official all-income net profit stored in the Sheet (not built from line items). Shown for the full year, all units only.</p>';
   if(S.p!='year')h+='<p class="muted">Period view: only invoices dated inside these fair days are counted. Pre-fair purchases show in the Year view.</p>';
   $('#pnl').innerHTML=h;
   const adjT=(t,l)=>sheet('<h2>'+t+'</h2>'+table(['Label','Ref','Status','Paid/received','Amount'],l.map(a=>[esc(a.label),esc(a.ref),esc(a.status),esc(a.paid_date||''),money(+a.amount||0)])));
