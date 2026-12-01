@@ -113,7 +113,7 @@ function maxYear(){return Math.max(...D.sales.map(s=>s.year));}
 function priorNet(y){y=+y;if(!y)return null;
   const a=(D.adjustments||[]).find(a=>String(a.type||'').toUpperCase().trim()=='PRIOR_YEAR_NET'&&(String(a.ref||'').trim()=='NET-'+y||String(a.date||'').slice(0,4)==String(y)));
   const v=a?+a.amount:NaN; return isFinite(v)?v:null;}
-const sMoney=v=>(v<0?'-':'+')+money(v);
+const sMoney=v=>(v<0?'':'+')+money(v);
 function bench(){const yr=S.p=='year'&&S.unit=='ALL'; // full year + all units only
   return{cur:yr&&S.cmp?priorNet(S.cmp):null,own:yr?priorNet(S.year):null};}
 function renderPnl(P,days,BM){BM=BM||{};
